@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install *)",
+      "Bash(pnpm install *)",
+      "Bash(pnpm compile *)",
+      "Bash(pnpm test *)",
+      "Bash(docker --version)",
+      "Bash(docker compose *)",
+      "Bash(Get-ChildItem -Path \"D:\\\\Uni\\\\8th Semester\\\\Blockchain\\\\Project v2\\\\frontend\" -Recurse -Force)",
+      "Bash(Select-Object FullName)",
+      "Bash(Head -200)",
+      "PowerShell(Get-ChildItem -Path \"D:\\\\Uni\\\\8th Semester\\\\Blockchain\\\\Project v2\\\\frontend\\\\components\" -Recurse | Where-Object { $_.Extension -in @\\('.tsx', '.ts', '.jsx', '.js'\\) } | Select-Object -ExpandProperty FullName)"
+    ]
+  }
+}

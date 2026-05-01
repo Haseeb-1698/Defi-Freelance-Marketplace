@@ -1,0 +1,218 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CLIENT
+  FREELANCER
+  ADMIN
+}
+
+enum JobStatus {
+  OPEN
+  HIRED
+  COMPLETED
+  DISPUTED
+  CANCELLED
+}
+
+enum BidStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum ContractStatus {
+  CREATED
+  FUNDED
+  IN_PROGRESS
+  COMPLETED
+  DISPUTED
+  CANCELLED
+}
+
+enum MilestoneStatus {
+  PENDING
+  SUBMITTED
+  APPROVED
+  PAID
+  DISPUTED
+  RESOLVED
+}
+
+enum DisputeResolution {
+  FREELANCER
+  CLIENT
+}
+
+model User {
+  id            String   @id @default(cuid())
+  walletAddress String   @unique
+  role          Role     @default(FREELANCER)
+  email         String?  @unique
+  displayName   String?
+  bio           String?
+  skills        String[]
+  avatarCid     String?
+  banned        Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  postedJobs       Job[]          @relation("ClientJobs")
+  bids             Bid[]
+  sentMessages     Message[]
+  reviewsGiven     Review[]       @relation("ReviewFrom")
+  reviewsReceived  Review[]       @relation("ReviewTo")
+  conversations    ConversationParticipant[]
+  disputes         Dispute[]
+}
+
+model Job {
+  id           String    @id @default(cuid())
+  clientId     String
+  title        String
+  description  String
+  budget       Decimal   @db.Decimal(18, 6)
+  category     String
+  skills       String[]
+  status       JobStatus @default(OPEN)
+  onChainJobId String?
+  escrowAddress String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  client        User          @relation("ClientJobs", fields: [clientId], references: [id])
+  bids          Bid[]
+  contract      Contract?
+  conversations Conversation[]
+}
+
+model Bid {
+  id             String    @id @default(cuid())
+  jobId          String
+  freelancerId   String
+  amount         Decimal   @db.Decimal(18, 6)
+  proposalText   String
+  milestonesJson Json
+  status         BidStatus @default(PENDING)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  job        Job      @relation(fields: [jobId], references: [id])
+  freelancer User     @relation(fields: [freelancerId], references: [id])
+  contract   Contract?
+}
+
+model Contract {
+  id            String         @id @default(cuid())
+  jobId         String         @unique
+  bidId         String         @unique
+  escrowAddress String         @unique
+  totalAmount   Decimal        @db.Decimal(18, 6)
+  status        ContractStatus @default(CREATED)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  job        Job         @relation(fields: [jobId], references: [id])
+  bid        Bid         @relation(fields: [bidId], references: [id])
+  milestones Milestone[]
+  reviews    Review[]
+  disputes   Dispute[]
+}
+
+model Milestone {
+  id             String          @id @default(cuid())
+  contractId     String
+  index          Int
+  amount         Decimal         @db.Decimal(18, 6)
+  dueDate        DateTime
+  description    String
+  deliverableCid String?
+  status         MilestoneStatus @default(PENDING)
+  fundTxHash     String?
+  submitTxHash   String?
+  approveTxHash  String?
+  disputeTxHash  String?
+  resolveTxHash  String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  contract Contract  @relation(fields: [contractId], references: [id])
+  disputes Dispute[]
+
+  @@unique([contractId, index])
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  jobId     String?
+  createdAt DateTime @default(now())
+
+  job          Job?                     @relation(fields: [jobId], references: [id])
+  participants ConversationParticipant[]
+  messages     Message[]
+}
+
+model ConversationParticipant {
+  conversationId String
+  userId         String
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@id([conversationId, userId])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  body           String
+  attachmentCid  String?
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  sender       User         @relation(fields: [senderId], references: [id])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  contractId String
+  fromId     String
+  toId       String
+  rating     Int
+  text       String?
+  createdAt  DateTime @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id])
+  from     User     @relation("ReviewFrom", fields: [fromId], references: [id])
+  to       User     @relation("ReviewTo", fields: [toId], references: [id])
+
+  @@unique([contractId, fromId])
+}
+
+model Dispute {
+  id          String             @id @default(cuid())
+  contractId  String
+  milestoneId String?
+  openedById  String
+  reasonCid   String?
+  resolution  DisputeResolution?
+  resolvedAt  DateTime?
+  createdAt   DateTime           @default(now())
+
+  contract  Contract   @relation(fields: [contractId], references: [id])
+  milestone Milestone? @relation(fields: [milestoneId], references: [id])
+  openedBy  User       @relation(fields: [openedById], references: [id])
+}
+
+model EventCursor {
+  id          String   @id @default("singleton")
+  lastBlock   BigInt   @default(0)
+  updatedAt   DateTime @updatedAt
+}

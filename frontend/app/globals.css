@@ -1,0 +1,172 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-base: #080b12;
+    --bg-surface: #0e1219;
+    --bg-elevated: #141926;
+    --border: #1c2333;
+    --border-accent: #2d3a55;
+    --text-primary: #e2e8f0;
+    --text-secondary: #94a3b8;
+    --text-dim: #475569;
+    --accent: #f59e0b;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: var(--font-sans), "IBM Plex Sans", sans-serif;
+    min-height: 100vh;
+    background-image:
+      radial-gradient(ellipse 90% 55% at 50% -5%, rgba(245, 158, 11, 0.07) 0%, transparent 70%),
+      radial-gradient(ellipse 60% 40% at 90% 110%, rgba(6, 182, 212, 0.04) 0%, transparent 60%);
+    background-attachment: fixed;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: var(--bg-base); }
+  ::-webkit-scrollbar-thumb { background: #2d3a55; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3d4f72; }
+
+  ::selection {
+    background-color: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+  }
+}
+
+@layer components {
+  /* ── Cards ── */
+  .card {
+    @apply bg-[#0e1219] border border-[#1c2333] rounded-xl;
+  }
+  .card-hover {
+    @apply hover:border-[#2d3a55] hover:bg-[#101620] transition-all duration-200 cursor-pointer;
+  }
+  .card-accent {
+    @apply relative overflow-hidden;
+  }
+  .card-accent::before {
+    content: "";
+    @apply absolute left-0 top-0 h-full w-0.5 bg-amber-500/40;
+    transition: background-color 0.2s;
+  }
+  .card-accent:hover::before {
+    @apply bg-amber-500/80;
+  }
+
+  /* ── Buttons ── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-amber-500 hover:bg-amber-400 active:bg-amber-600
+           text-black font-semibold
+           px-5 py-2.5 rounded-lg
+           transition-all duration-200
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2
+           border border-amber-500/40 text-amber-400
+           hover:bg-amber-500/10 hover:border-amber-500/70
+           font-medium px-5 py-2.5 rounded-lg
+           transition-all duration-200
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2
+           text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#141926]
+           px-3 py-2 rounded-lg transition-all duration-200;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2
+           bg-rose-600/80 hover:bg-rose-600 text-white font-semibold
+           px-4 py-2 rounded-lg transition-all duration-200;
+  }
+  .btn-success {
+    @apply inline-flex items-center justify-center gap-2
+           bg-emerald-600/80 hover:bg-emerald-600 text-white font-semibold
+           px-4 py-2 rounded-lg transition-all duration-200;
+  }
+
+  /* ── Inputs ── */
+  .input {
+    @apply bg-[#141926] border border-[#1c2333] text-[#e2e8f0] rounded-lg px-4 py-2.5 w-full
+           placeholder:text-[#475569]
+           focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/20
+           transition-all duration-200;
+  }
+  .input-sm {
+    @apply bg-[#141926] border border-[#1c2333] text-[#e2e8f0] rounded-lg px-3 py-2 w-full
+           placeholder:text-[#475569] text-sm
+           focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/20
+           transition-all duration-200;
+  }
+  textarea.input {
+    @apply resize-none;
+  }
+
+  /* ── Badges ── */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border;
+  }
+  .badge-amber   { @apply bg-amber-500/10   text-amber-400   border-amber-500/20; }
+  .badge-emerald { @apply bg-emerald-500/10 text-emerald-400 border-emerald-500/20; }
+  .badge-rose    { @apply bg-rose-500/10    text-rose-400    border-rose-500/20; }
+  .badge-cyan    { @apply bg-cyan-500/10    text-cyan-400    border-cyan-500/20; }
+  .badge-purple  { @apply bg-purple-500/10  text-purple-400  border-purple-500/20; }
+  .badge-gray    { @apply bg-[#141926] text-[#94a3b8] border-[#1c2333]; }
+
+  /* ── Typography ── */
+  .page-title {
+    @apply font-display text-2xl font-bold text-[#e2e8f0];
+  }
+  .section-title {
+    @apply font-display text-xl font-semibold text-[#e2e8f0];
+  }
+  .label {
+    @apply block text-sm font-medium text-[#94a3b8] mb-1.5;
+  }
+  .mono-address {
+    @apply font-mono text-xs text-[#475569] break-all;
+  }
+
+  /* ── Layout ── */
+  .page-container {
+    @apply max-w-4xl mx-auto px-6 py-10;
+  }
+  .divider {
+    @apply border-t border-[#1c2333];
+  }
+
+  /* ── Dot grid background ── */
+  .grid-bg {
+    background-image:
+      linear-gradient(rgba(28, 35, 51, 0.35) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(28, 35, 51, 0.35) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  /* ── Loading skeleton ── */
+  .skeleton {
+    @apply bg-[#141926] rounded animate-pulse;
+  }
+}
+
+@layer utilities {
+  .text-muted   { color: var(--text-secondary); }
+  .text-dimmed  { color: var(--text-dim); }
+  .bg-base      { background-color: var(--bg-base); }
+  .bg-surface   { background-color: var(--bg-surface); }
+  .bg-elevated  { background-color: var(--bg-elevated); }
+}
