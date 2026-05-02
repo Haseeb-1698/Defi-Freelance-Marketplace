@@ -2,24 +2,26 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useAccount, useWriteContract } from "wagmi";
-import { parseUnits } from "viem";
+import { useAccount, useWriteContract, usePublicClient, useChainId } from "wagmi";
+import { parseUnits, decodeEventLog } from "viem";
 import { api } from "@/lib/api";
-import { ESCROW_FACTORY_ABI } from "@/lib/abis";
+import { ESCROW_FACTORY_ABI, MARKETPLACE_REGISTRY_ABI } from "@/lib/abis";
+import { assertWalletSession, signOut } from "@/lib/siwe";
 
 function statusBadge(status: string) {
   const map: Record<string, string> = {
-    OPEN: "badge badge-amber",
-    IN_PROGRESS: "badge badge-cyan",
-    COMPLETED: "badge badge-emerald",
-    CANCELLED: "badge badge-rose",
+    OPEN:       "badge badge-amber",
+    HIRED:      "badge badge-cyan",
+    IN_PROGRESS:"badge badge-cyan",
+    COMPLETED:  "badge badge-emerald",
+    CANCELLED:  "badge badge-rose",
   };
   return map[status] ?? "badge badge-gray";
 }
 
 function bidStatusBadge(status: string) {
   const map: Record<string, string> = {
-    PENDING: "badge badge-amber",
+    PENDING:  "badge badge-amber",
     ACCEPTED: "badge badge-emerald",
     REJECTED: "badge badge-rose",
   };
@@ -29,7 +31,10 @@ function bidStatusBadge(status: string) {
 export default function JobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { address } = useAccount();
+  const connectedChainId = useChainId();
   const router = useRouter();
+  const publicClient = usePublicClient();
+
   const [job, setJob] = useState<any>(null);
   const [me, setMe] = useState<any>(null);
   const [bid, setBid] = useState({ amount: "", proposalText: "", milestones: "" });
@@ -38,15 +43,29 @@ export default function JobDetailPage() {
   const [acceptLoading, setAcceptLoading] = useState<string | null>(null);
   const [error, setError] = useState("");
 
+  const [showDeployModal, setShowDeployModal] = useState(false);
+  const [pendingBidId, setPendingBidId] = useState<string | null>(null);
+  const [deploying, setDeploying] = useState(false);
+  const [deployStep, setDeployStep] = useState("");
+
+  const { writeContractAsync } = useWriteContract();
+
   useEffect(() => {
+    setMe(null);
+    setLoading(true);
     Promise.all([
       api.get(`/jobs/${id}`),
       address ? api.get("/users/me").catch(() => null) : Promise.resolve(null),
     ]).then(([j, u]) => {
+      if (u && !assertWalletSession(u, address)) {
+        signOut();
+        router.replace("/auth");
+        return;
+      }
       setJob(j);
       setMe(u);
     }).finally(() => setLoading(false));
-  }, [id, address]);
+  }, [id, address, router]);
 
   async function submitBid(e: React.FormEvent) {
     e.preventDefault();
@@ -59,7 +78,9 @@ export default function JobDetailPage() {
         proposalText: bid.proposalText,
         milestonesJson: bid.milestones ? JSON.parse(bid.milestones) : [],
       });
-      router.refresh();
+      // Refresh job to show submitted bid
+      const updated = await api.get(`/jobs/${id}`);
+      setJob(updated);
     } catch (e: any) {
       setError(e.message ?? "Failed to submit bid");
     } finally {
@@ -69,6 +90,7 @@ export default function JobDetailPage() {
 
   async function acceptBid(bidId: string) {
     setAcceptLoading(bidId);
+    setError("");
     try {
       const res = await api.post(`/bids/${bidId}/accept`, {});
       const acceptedBid = res?.bid;
@@ -85,83 +107,163 @@ export default function JobDetailPage() {
     }
   }
 
-  const [showDeployModal, setShowDeployModal] = useState(false);
-  const [pendingBidId, setPendingBidId] = useState<string | null>(null);
-  const [deploying, setDeploying] = useState(false);
-  const { writeContractAsync } = useWriteContract();
+  function retryDeployContract(bidId: string) {
+    setPendingBidId(bidId);
+    setShowDeployModal(true);
+    setError("");
+    setDeployStep("");
+  }
 
   async function deployContract() {
-    if (!pendingBidId || !address) return;
+    if (!pendingBidId || !address || !publicClient) return;
     setDeploying(true);
     setError("");
+
     try {
-      const bid = job.bids.find((b: any) => b.id === pendingBidId);
-      const milestones = bid.milestonesJson || [];
-      
       const chainConfig = await api.getChainConfig();
-      const FACTORY = chainConfig.factoryAddress as `0x${string}`;
-      const USDC = chainConfig.mockUSDC as `0x${string}`;
-      
-      if (!FACTORY || FACTORY === "0x0000000000000000000000000000000000000000") {
-        setError("Contract addresses not configured. Please update .env.local with deployed contract addresses.");
+      const clientWallet = job.client?.walletAddress?.toLowerCase();
+
+      if (clientWallet && address.toLowerCase() !== clientWallet) {
+        setError(`Switch MetaMask to the client wallet ${job.client.walletAddress} before deploying.`);
         setDeploying(false);
         return;
       }
 
-      await writeContractAsync({
+      if (connectedChainId !== chainConfig.chainId) {
+        setError(`Wrong network. Switch MetaMask to chain ${chainConfig.chainId}.`);
+        setDeploying(false);
+        return;
+      }
+
+      const FACTORY  = chainConfig.factoryAddress as `0x${string}`;
+      const USDC     = chainConfig.mockUSDC as `0x${string}`;
+      const REGISTRY = chainConfig.marketplaceRegistry as `0x${string}`;
+      const ARBITRATOR = (chainConfig.arbitrator || "0x0000000000000000000000000000000000000000") as `0x${string}`;
+
+      if (!FACTORY || FACTORY === "0x0000000000000000000000000000000000000000") {
+        setError("Contract addresses not configured. Make sure the backend is running and has deployed contracts.");
+        setDeploying(false);
+        return;
+      }
+
+      const bidId = pendingBidId
+        ?? job.bids.find((b: any) => b.status === "ACCEPTED" && !b.contract?.escrowAddress)?.id;
+      const selectedBid = job.bids.find((b: any) => b.id === bidId);
+      const milestones: any[] = selectedBid?.milestonesJson ?? [];
+
+      if (!selectedBid) {
+        setError("Could not find the accepted bid for this job. Refresh the page and try again.");
+        setDeploying(false);
+        return;
+      }
+
+      if (milestones.length === 0) {
+        setError("This bid has no milestones defined. Ask the freelancer to include milestones in their proposal.");
+        setDeploying(false);
+        return;
+      }
+
+      // ── Step 1: Create an on-chain job entry in the registry ─────────────
+      setDeployStep("Step 1/3: Registering job on-chain…");
+      const createJobHash = await writeContractAsync({
+        address: REGISTRY,
+        abi: MARKETPLACE_REGISTRY_ABI,
+        functionName: "createJob",
+        args: [address],
+      });
+
+      setDeployStep("Waiting for job registration confirmation…");
+      const jobReceipt = await publicClient.waitForTransactionReceipt({ hash: createJobHash });
+
+      // Parse JobCreated event to get on-chain jobId
+      let onChainJobId = BigInt(1);
+      for (const log of jobReceipt.logs) {
+        try {
+          const decoded = decodeEventLog({
+            abi: MARKETPLACE_REGISTRY_ABI,
+            eventName: "JobCreated",
+            data: log.data,
+            topics: log.topics,
+          });
+          onChainJobId = (decoded.args as any).jobId as bigint;
+          break;
+        } catch {
+          // not this event
+        }
+      }
+
+      // ── Step 2: Deploy the MilestoneEscrow clone via factory ─────────────
+      setDeployStep("Step 2/3: Deploying escrow contract…");
+      const createEscrowHash = await writeContractAsync({
         address: FACTORY,
         abi: ESCROW_FACTORY_ABI,
         functionName: "createEscrow",
         args: [
-          BigInt(job.id),
+          onChainJobId,
           address,
-          bid.freelancer.walletAddress,
-          "0x0000000000000000000000000000000000000001",
+          selectedBid.freelancer.walletAddress as `0x${string}`,
+          ARBITRATOR,
           USDC,
           milestones.map((m: any, i: number) => ({
-            amount: parseUnits(String(m.amount || 0), 6),
-            dueDate: BigInt(Math.floor(Date.now() / 1000) + (m.durationDays || 7) * 24 * 60 * 60),
-            description: m.description || `Milestone ${i + 1}`,
+            amount: parseUnits(String(m.amount ?? 0), 6),
+            dueDate: BigInt(
+              Math.floor(Date.now() / 1000) + (m.durationDays ?? 7) * 24 * 60 * 60,
+            ),
+            description: m.description ?? `Milestone ${i + 1}`,
           })),
         ],
       });
-      
-      setError("Transaction submitted. Enter the contract address from your wallet transaction:");
-      setDeploying(false);
-      setWaitingForAddress(true);
-    } catch (e: any) {
-      setError(e.message || "Failed to deploy contract");
-      setDeploying(false);
-    }
-  }
 
-  const [waitingForAddress, setWaitingForAddress] = useState(false);
-  const [manualAddress, setManualAddress] = useState("");
+      setDeployStep("Waiting for escrow deployment confirmation…");
+      const escrowReceipt = await publicClient.waitForTransactionReceipt({ hash: createEscrowHash });
 
-  async function saveContract() {
-    if (!manualAddress || !manualAddress.startsWith("0x")) {
-      setError("Please enter a valid contract address");
-      return;
-    }
-    try {
-      const bid = job.bids.find((b: any) => b.id === pendingBidId);
-      const milestones = bid?.milestonesJson || [];
-      
+      // Parse EscrowCreated event to get the deployed escrow address
+      let escrowAddress = "";
+      for (const log of escrowReceipt.logs) {
+        try {
+          const decoded = decodeEventLog({
+            abi: ESCROW_FACTORY_ABI,
+            eventName: "EscrowCreated",
+            data: log.data,
+            topics: log.topics,
+          });
+          escrowAddress = (decoded.args as any).escrowAddress as string;
+          break;
+        } catch {
+          // not this event
+        }
+      }
+
+      if (!escrowAddress) {
+        setError("Could not parse escrow address from transaction. Check your wallet for the deployed contract.");
+        setDeploying(false);
+        return;
+      }
+
+      // ── Step 3: Save contract to backend ─────────────────────────────────
+      setDeployStep("Step 3/3: Saving contract to database…");
       await api.post("/contracts", {
-        bidId: pendingBidId,
-        jobId: bid.jobId,
-        escrowAddress: manualAddress,
-        totalAmount: bid?.amount || "0",
+        bidId,
+        jobId: selectedBid.jobId,
+        onChainJobId: onChainJobId.toString(),
+        escrowAddress,
+        totalAmount: selectedBid.amount,
         milestones: milestones.map((m: any, i: number) => ({
           index: i,
-          amount: m.amount,
-          dueDate: new Date(Date.now() + (m.durationDays || 7) * 24 * 60 * 60 * 1000).toISOString(),
-          description: m.description,
+          amount: String(m.amount ?? 0),
+          dueDate: new Date(
+            Date.now() + (m.durationDays ?? 7) * 24 * 60 * 60 * 1000,
+          ).toISOString(),
+          description: m.description ?? `Milestone ${i + 1}`,
         })),
       });
-      router.push(`/contracts/${manualAddress}`);
+
+      setDeployStep("");
+      router.push(`/contracts/${escrowAddress}`);
     } catch (e: any) {
-      setError(e.message || "Failed to save contract");
+      setError(e.shortMessage ?? e.message ?? "Failed to deploy contract");
+      setDeployStep("");
+      setDeploying(false);
     }
   }
 
@@ -208,7 +310,7 @@ export default function JobDetailPage() {
           ))}
         </div>
 
-        <div className="divider pt-4 flex items-center gap-4 flex-wrap">
+        <div className="flex items-center gap-4 flex-wrap pt-4 border-t border-[#1c2333]">
           <span className={statusBadge(job.status)}>{job.status}</span>
           <span className="text-xs text-[#475569]">{job.category}</span>
           <span className="text-xs text-[#475569]">
@@ -241,17 +343,32 @@ export default function JobDetailPage() {
                     <p className="font-display font-bold text-amber-400">
                       ${Number(b.amount).toFixed(2)}
                     </p>
+                    {b.milestonesJson?.length > 0 && (
+                      <p className="text-xs text-[#475569] mt-1">
+                        {b.milestonesJson.length} milestone{b.milestonesJson.length > 1 ? "s" : ""}
+                      </p>
+                    )}
                   </div>
 
-                  {b.status === "PENDING" && job.status === "OPEN" && (
-                    <button
-                      onClick={() => acceptBid(b.id)}
-                      disabled={acceptLoading === b.id}
-                      className="btn-success shrink-0 disabled:opacity-50"
-                    >
-                      {acceptLoading === b.id ? "Accepting..." : "Hire"}
-                    </button>
-                  )}
+                  <div className="flex flex-col gap-2 shrink-0">
+                    {b.status === "PENDING" && job.status === "OPEN" && (
+                      <button
+                        onClick={() => acceptBid(b.id)}
+                        disabled={acceptLoading === b.id}
+                        className="btn-success disabled:opacity-50"
+                      >
+                        {acceptLoading === b.id ? "Accepting..." : "Hire"}
+                      </button>
+                    )}
+                    {b.status === "ACCEPTED" && !b.contract?.escrowAddress && (
+                      <button
+                        onClick={() => retryDeployContract(b.id)}
+                        className="btn-primary"
+                      >
+                        Deploy Contract
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
@@ -293,6 +410,21 @@ export default function JobDetailPage() {
               />
             </div>
 
+            <div>
+              <label className="label">
+                Milestones{" "}
+                <span className="text-[#475569] font-normal text-xs ml-1">(JSON array, required)</span>
+              </label>
+              <textarea
+                rows={4}
+                placeholder={`[{"description":"Design mockups","amount":500,"durationDays":7},{"description":"Development","amount":1000,"durationDays":14}]`}
+                value={bid.milestones}
+                onChange={(e) => setBid({ ...bid, milestones: e.target.value })}
+                required
+                className="input resize-none font-mono text-xs"
+              />
+            </div>
+
             {error && (
               <div className="bg-rose-500/10 border border-rose-500/20 rounded-lg px-4 py-3">
                 <p className="text-rose-400 text-sm">{error}</p>
@@ -325,93 +457,56 @@ export default function JobDetailPage() {
       {showDeployModal && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
           <div className="card p-6 max-w-md w-full mx-4">
-            {!waitingForAddress ? (
-              <>
-                <h3 className="font-display text-xl font-bold text-[#e2e8f0] mb-3">
-                  Create Smart Contract
-                </h3>
-                <p className="text-[#94a3b8] text-sm mb-4">
-                  Deploy an escrow contract on the blockchain to secure payments for this project.
-                  The contract will hold funds and release them as milestones are completed.
-                </p>
-                <div className="bg-[#141926] rounded-lg p-4 mb-4">
-                  <p className="text-xs text-[#475569] mb-2">What happens:</p>
-                  <ul className="text-xs text-[#94a3b8] space-y-1">
-                    <li>• A smart contract is deployed on Sepolia</li>
-                    <li>• You fund the contract with USDC</li>
-                    <li>• Payments release as milestones are approved</li>
-                  </ul>
-                </div>
-                {error && (
-                  <div className="bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2 mb-4">
-                    <p className="text-rose-400 text-xs">{error}</p>
-                  </div>
-                )}
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => { setShowDeployModal(false); setError(""); }}
-                    className="btn-outline flex-1"
-                    disabled={deploying}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={deployContract}
-                    disabled={deploying}
-                    className="btn-primary flex-1"
-                  >
-                    {deploying ? (
-                      <span className="flex items-center gap-2 justify-center">
-                        <span className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
-                        Deploying…
-                      </span>
-                    ) : (
-                      "Deploy Contract"
-                    )}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h3 className="font-display text-xl font-bold text-[#e2e8f0] mb-3">
-                  Enter Contract Address
-                </h3>
-                <p className="text-[#94a3b8] text-sm mb-4">
-                  After deploying, your wallet will show a transaction. Copy the deployed contract 
-                  address from the transaction details and paste it below.
-                </p>
-                <div className="mb-4">
-                  <label className="label">Contract Address</label>
-                  <input
-                    type="text"
-                    value={manualAddress}
-                    onChange={(e) => setManualAddress(e.target.value)}
-                    placeholder="0x..."
-                    className="input font-mono text-sm"
-                  />
-                </div>
-                {error && (
-                  <div className="bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2 mb-4">
-                    <p className="text-rose-400 text-xs">{error}</p>
-                  </div>
-                )}
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => { setShowDeployModal(false); setWaitingForAddress(false); setError(""); }}
-                    className="btn-outline flex-1"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={saveContract}
-                    disabled={!manualAddress}
-                    className="btn-primary flex-1"
-                  >
-                    Save & View Contract
-                  </button>
-                </div>
-              </>
+            <h3 className="font-display text-xl font-bold text-[#e2e8f0] mb-3">
+              Create Smart Contract
+            </h3>
+            <p className="text-[#94a3b8] text-sm mb-4">
+              Deploy a milestone-based escrow contract on-chain to secure this project's payments.
+            </p>
+
+            <div className="bg-[#0e1219] border border-[#1c2333] rounded-lg p-4 mb-4 space-y-1.5">
+              <p className="text-xs text-[#475569] font-medium mb-2">What happens:</p>
+              <p className="text-xs text-[#94a3b8]">1. Register job on the Marketplace Registry</p>
+              <p className="text-xs text-[#94a3b8]">2. Deploy a MilestoneEscrow clone contract</p>
+              <p className="text-xs text-[#94a3b8]">3. Fund with USDC — payments release on milestone approval</p>
+            </div>
+
+            {deployStep && (
+              <div className="mb-4 flex items-center gap-2 text-sm text-cyan-400">
+                <span className="w-4 h-4 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin shrink-0" />
+                {deployStep}
+              </div>
             )}
+
+            {error && (
+              <div className="bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2 mb-4">
+                <p className="text-rose-400 text-xs">{error}</p>
+              </div>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => { setShowDeployModal(false); setError(""); setDeployStep(""); }}
+                className="btn-outline flex-1"
+                disabled={deploying}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={deployContract}
+                disabled={deploying}
+                className="btn-primary flex-1"
+              >
+                {deploying ? (
+                  <span className="flex items-center gap-2 justify-center">
+                    <span className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                    Deploying…
+                  </span>
+                ) : (
+                  "Deploy Contract"
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

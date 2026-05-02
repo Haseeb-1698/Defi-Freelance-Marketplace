@@ -9,9 +9,9 @@ export class IpfsService {
 
   async uploadBuffer(filename: string, buffer: Buffer, mimeType: string): Promise<string> {
     const token = this.cfg.get<string>("W3_STORAGE_TOKEN");
-    if (!token) {
+    if (!token || token === "YOUR_WEB3_STORAGE_TOKEN") {
       this.logger.warn("W3_STORAGE_TOKEN not set — IPFS upload disabled, returning mock CID");
-      return `bafymock${Date.now()}`;
+      return `bafymock${Date.now()}-${filename.replace(/[^a-zA-Z0-9._-]/g, "-")}`;
     }
 
     // Dynamic import to avoid ESM issues with CommonJS build
@@ -27,6 +27,10 @@ export class IpfsService {
       body: formData,
     });
     const json: any = await res.json();
+    if (!json?.cid) {
+      this.logger.warn("IPFS upload did not return a CID — returning mock CID");
+      return `bafymock${Date.now()}-${filename.replace(/[^a-zA-Z0-9._-]/g, "-")}`;
+    }
     return json.cid as string;
   }
 

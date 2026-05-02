@@ -4,6 +4,10 @@ import * as dotenv from "dotenv";
 
 dotenv.config();
 
+const localRpcUrl = process.env.ETH_RPC_URL ?? "http://127.0.0.1:8545";
+const deployerPrivateKey = process.env.DEPLOYER_PRIVATE_KEY ?? "";
+const localAccounts = deployerPrivateKey ? [deployerPrivateKey] : [];
+
 const config: HardhatUserConfig = {
   solidity: {
     version: "0.8.24",
@@ -12,14 +16,22 @@ const config: HardhatUserConfig = {
     },
   },
   networks: {
+    hardhat: {
+      chainId: 1337,
+    },
     localhost: {
-      url: "http://127.0.0.1:8545",
+      url: localRpcUrl,
+      chainId: 1337,
+      accounts: localAccounts,
+    },
+    ganache: {
+      url: localRpcUrl,
+      chainId: 1337,
+      accounts: localAccounts,
     },
     sepolia: {
       url: process.env.SEPOLIA_RPC_URL ?? "",
-      accounts: process.env.DEPLOYER_PRIVATE_KEY
-        ? [process.env.DEPLOYER_PRIVATE_KEY]
-        : [],
+      accounts: localAccounts,
     },
   },
   etherscan: {

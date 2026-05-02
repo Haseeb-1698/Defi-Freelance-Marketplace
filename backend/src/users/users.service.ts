@@ -6,11 +6,38 @@ import { Role } from "@prisma/client";
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private defaultProfile(walletAddress: string) {
+    return {
+      role: Role.FREELANCER,
+      displayName: `Freelancer ${walletAddress.slice(0, 6)}`,
+      bio: "New freelancer on FreelanceChain.",
+      skills: ["Solidity", "React", "TypeScript"],
+    };
+  }
+
   async upsert(walletAddress: string) {
-    return this.prisma.user.upsert({
-      where: { walletAddress: walletAddress.toLowerCase() },
-      create: { walletAddress: walletAddress.toLowerCase() },
-      update: {},
+    const normalizedWallet = walletAddress.toLowerCase();
+    const defaults = this.defaultProfile(normalizedWallet);
+    const existing = await this.prisma.user.findUnique({
+      where: { walletAddress: normalizedWallet },
+    });
+
+    if (!existing) {
+      return this.prisma.user.create({
+        data: { walletAddress: normalizedWallet, ...defaults },
+      });
+    }
+
+    const missingProfile: { displayName?: string; bio?: string; skills?: string[] } = {};
+    if (!existing.displayName) missingProfile.displayName = defaults.displayName;
+    if (!existing.bio) missingProfile.bio = defaults.bio;
+    if (!existing.skills.length) missingProfile.skills = defaults.skills;
+
+    if (Object.keys(missingProfile).length === 0) return existing;
+
+    return this.prisma.user.update({
+      where: { id: existing.id },
+      data: missingProfile,
     });
   }
 

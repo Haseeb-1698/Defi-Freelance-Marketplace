@@ -2,7 +2,7 @@
 
 import { useAccount, useSignMessage, useChainId } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "@/lib/siwe";
 
@@ -11,8 +11,13 @@ export default function AuthPage() {
   const chainId = useChainId();
   const { signMessageAsync } = useSignMessage();
   const router = useRouter();
+  const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   async function handleSignIn() {
     if (!address) return;
@@ -47,7 +52,11 @@ export default function AuthPage() {
             No email or password required.
           </p>
 
-          {!isConnected ? (
+          {!mounted ? (
+            <div className="flex justify-center">
+              <div className="h-10 w-40 rounded-lg border border-[#1c2333] bg-[#141926]" />
+            </div>
+          ) : !isConnected ? (
             <div className="flex justify-center">
               <ConnectButton />
             </div>

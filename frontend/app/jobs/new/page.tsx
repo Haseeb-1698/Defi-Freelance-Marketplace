@@ -2,7 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useAccount } from "wagmi";
 import { api } from "@/lib/api";
+import { assertWalletSession, isSignedInAs, signOut } from "@/lib/siwe";
 
 const CATEGORIES = [
   "Web Development",
@@ -17,22 +19,28 @@ const CATEGORIES = [
 
 export default function NewJobPage() {
   const router = useRouter();
+  const { address } = useAccount();
 
   const [role, setRole] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token");
-    if (!token) { router.replace("/auth"); return; }
+    setRole(null);
+    if (!isSignedInAs(address)) { router.replace("/auth"); return; }
     
     api.get("/users/me")
       .then((u) => {
+        if (!assertWalletSession(u, address)) {
+          signOut();
+          router.replace("/auth");
+          return;
+        }
         setRole(u?.role);
         if (u?.role === "FREELANCER") {
           router.replace("/jobs");
         }
       })
       .catch(() => router.replace("/auth"));
-  }, [router]);
+  }, [address, router]);
 
   const [form, setForm] = useState({
     title: "",

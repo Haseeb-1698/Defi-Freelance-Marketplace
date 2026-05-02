@@ -2,47 +2,59 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useAccount } from "wagmi";
 import { api } from "@/lib/api";
+import { assertWalletSession, isSignedInAs, signOut } from "@/lib/siwe";
 
 const SKILLS_PLACEHOLDER = "Solidity, React, TypeScript, wagmi";
+const DEFAULT_FORM = {
+  displayName: "",
+  bio: "",
+  email: "",
+  role: "FREELANCER",
+  skills: "Solidity, React, TypeScript",
+};
 
 export default function SettingsPage() {
   const router = useRouter();
+  const { address } = useAccount();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
-  const [form, setForm] = useState({
-    displayName: "",
-    bio: "",
-    email: "",
-    role: "CLIENT",
-    skills: "",
-  });
+  const [form, setForm] = useState(DEFAULT_FORM);
 
   useEffect(() => {
-    if (!localStorage.getItem("access_token")) {
+    setLoading(true);
+    setForm(DEFAULT_FORM);
+
+    if (!isSignedInAs(address)) {
       router.replace("/auth");
+      setLoading(false);
       return;
     }
     api
       .get("/users/me")
       .then((u) => {
+        if (!assertWalletSession(u, address)) {
+          signOut();
+          router.replace("/auth");
+          return;
+        }
         setForm({
-          displayName: u.displayName ?? "",
-          bio: u.bio ?? "",
+          displayName: u.displayName ?? (address ? `Freelancer ${address.slice(0, 6).toLowerCase()}` : ""),
+          bio: u.bio ?? "New freelancer on FreelanceChain.",
           email: u.email ?? "",
-          role: u.role ?? "CLIENT",
-          skills: (u.skills ?? []).join(", "),
+          role: u.role ?? "FREELANCER",
+          skills: (u.skills?.length ? u.skills : ["Solidity", "React", "TypeScript"]).join(", "),
         });
       })
       .catch(() => {
-        // Token invalid — force re-auth
-        localStorage.removeItem("access_token");
+        signOut();
         router.replace("/auth");
       })
       .finally(() => setLoading(false));
-  }, [router]);
+  }, [address, router]);
 
   function set(key: string, val: string) {
     setForm((f) => ({ ...f, [key]: val }));

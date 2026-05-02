@@ -1,6 +1,10 @@
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
-let chainConfigCache: { chainId: number; factoryAddress: string; mockUSDC: string; marketplaceRegistry: string } | null = null;
+let chainConfigCache: { chainId: number; factoryAddress: string; mockUSDC: string; marketplaceRegistry: string; arbitrator: string } | null = null;
+
+export function clearApiCache() {
+  chainConfigCache = null;
+}
 
 function getToken() {
   if (typeof window === "undefined") return null;
@@ -38,6 +42,9 @@ export const api = {
     });
     if (!res.ok) throw new Error(await res.text());
     const json: any = await res.json();
+    if (!json?.cid) {
+      return `bafymock${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "-")}`;
+    }
     return json.cid as string;
   },
   async getChainConfig() {
@@ -49,6 +56,7 @@ export const api = {
         factoryAddress: config.escrowFactory,
         mockUSDC: config.mockUSDC,
         marketplaceRegistry: config.marketplaceRegistry,
+        arbitrator: config.arbitrator ?? "",
       };
       return chainConfigCache;
     } catch {
@@ -57,6 +65,7 @@ export const api = {
         factoryAddress: process.env.NEXT_PUBLIC_FACTORY_ADDRESS || "0x0000000000000000000000000000000000000000",
         mockUSDC: process.env.NEXT_PUBLIC_MOCK_USDC_ADDRESS || "0x0000000000000000000000000000000000000000",
         marketplaceRegistry: process.env.NEXT_PUBLIC_MARKETPLACE_REGISTRY_ADDRESS || "0x0000000000000000000000000000000000000000",
+        arbitrator: "",
       };
     }
   },

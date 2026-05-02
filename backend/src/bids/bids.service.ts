@@ -39,7 +39,10 @@ export class BidsService {
   listByFreelancer(freelancerId: string) {
     return this.prisma.bid.findMany({
       where: { freelancerId },
-      include: { job: { select: { title: true, status: true } } },
+      include: {
+        job: { select: { title: true, status: true, category: true, escrowAddress: true } },
+        contract: { select: { escrowAddress: true, status: true } },
+      },
     });
   }
 

@@ -49,6 +49,7 @@ export class MessagingService {
       where: { participants: { some: { userId } } },
       include: {
         participants: { include: { user: { select: { displayName: true, walletAddress: true } } } },
+        job: { select: { id: true, title: true, escrowAddress: true, status: true } },
         messages: { orderBy: { createdAt: "desc" }, take: 1 },
       },
     });

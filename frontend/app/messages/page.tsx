@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { io, Socket } from "socket.io-client";
+import { useAccount } from "wagmi";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { assertWalletSession, isSignedInAs, signOut } from "@/lib/siwe";
 
 function formatTime(dateStr: string) {
   const d = new Date(dateStr);
@@ -10,6 +14,8 @@ function formatTime(dateStr: string) {
 }
 
 export default function MessagesPage() {
+  const { address } = useAccount();
+  const router = useRouter();
   const [conversations, setConversations] = useState<any[]>([]);
   const [active, setActive] = useState<any>(null);
   const [messages, setMessages] = useState<any[]>([]);
@@ -19,8 +25,25 @@ export default function MessagesPage() {
   const [myAddress, setMyAddress] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get("/messaging/conversations").then(setConversations);
-    api.get("/users/me").then((u) => setMyAddress(u?.walletAddress)).catch(() => {});
+    setConversations([]);
+    setActive(null);
+    setMessages([]);
+    setMyAddress(null);
+
+    if (!isSignedInAs(address)) {
+      router.replace("/auth");
+      return;
+    }
+
+    api.get("/messaging/conversations").then(setConversations).catch(() => {});
+    api.get("/users/me").then((u) => {
+      if (!assertWalletSession(u, address)) {
+        signOut();
+        router.replace("/auth");
+        return;
+      }
+      setMyAddress(u?.walletAddress);
+    }).catch(() => {});
 
     const token = localStorage.getItem("access_token");
     const ws = io(process.env.NEXT_PUBLIC_WS_URL ?? "http://localhost:4000", {
@@ -29,7 +52,7 @@ export default function MessagesPage() {
     socketRef.current = ws;
     ws.on("newMessage", (msg) => setMessages((prev) => [...prev, msg]));
     return () => { ws.disconnect(); };
-  }, []);
+  }, [address, router]);
 
   useEffect(() => {
     if (!active) return;
@@ -94,8 +117,21 @@ export default function MessagesPage() {
         {active ? (
           <>
             {/* Chat header */}
-            <div className="px-5 py-4 border-b border-[#1c2333] bg-[#0a0d14] shrink-0">
-              <p className="font-medium text-[#e2e8f0]">{getConvName(active)}</p>
+            <div className="px-5 py-4 border-b border-[#1c2333] bg-[#0a0d14] shrink-0 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="font-medium text-[#e2e8f0] truncate">{getConvName(active)}</p>
+                {active.job?.title && (
+                  <p className="text-xs text-[#475569] truncate mt-0.5">{active.job.title}</p>
+                )}
+              </div>
+              {active.job?.escrowAddress && (
+                <Link
+                  href={`/contracts/${active.job.escrowAddress}`}
+                  className="btn-outline text-sm px-3 py-1.5 shrink-0"
+                >
+                  Contract
+                </Link>
+              )}
             </div>
 
             {/* Messages */}

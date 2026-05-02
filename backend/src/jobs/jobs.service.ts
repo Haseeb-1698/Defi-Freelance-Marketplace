@@ -30,7 +30,14 @@ export class JobsService {
           ? { title: { contains: filters.search, mode: "insensitive" } }
           : {}),
       },
-      include: { client: { select: { displayName: true, walletAddress: true, avatarCid: true } } },
+      include: {
+        client: { select: { displayName: true, walletAddress: true, avatarCid: true } },
+        bids: {
+          include: {
+            contract: { select: { escrowAddress: true } },
+          },
+        },
+      },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
@@ -41,7 +48,12 @@ export class JobsService {
       where: { id },
       include: {
         client: { select: { displayName: true, walletAddress: true, avatarCid: true } },
-        bids: { include: { freelancer: { select: { displayName: true, walletAddress: true } } } },
+        bids: {
+          include: {
+            freelancer: { select: { displayName: true, walletAddress: true } },
+            contract: { select: { escrowAddress: true } },
+          },
+        },
       },
     });
     if (!job) throw new NotFoundException("Job not found");

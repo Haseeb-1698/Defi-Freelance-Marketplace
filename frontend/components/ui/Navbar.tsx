@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { useAccount, useAccountEffect } from "wagmi";
-import { useEffect, useRef, useState } from "react";
+import { useAccount } from "wagmi";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { signOut } from "@/lib/siwe";
 
@@ -27,32 +27,36 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
 
 export function Navbar() {
   const { address } = useAccount();
+  const [mounted, setMounted] = useState(false);
   const [role, setRole] = useState<string | null>(null);
+  const [roleLoading, setRoleLoading] = useState(false);
   const router = useRouter();
-  const prevAddress = useRef<string | undefined>(undefined);
-
-  useAccountEffect({
-    onConnect({ address: newAddress }) {
-      if (prevAddress.current && prevAddress.current !== newAddress) {
-        // Wallet switched to a different account — invalidate old session
-        signOut();
-        setRole(null);
-        router.push("/auth");
-      }
-      prevAddress.current = newAddress;
-    },
-    onDisconnect() {
-      signOut();
-      setRole(null);
-      prevAddress.current = undefined;
-      router.push("/auth");
-    },
-  });
 
   useEffect(() => {
-    if (!address) { setRole(null); return; }
-    api.get("/users/me").then((u) => setRole(u?.role)).catch(() => setRole(null));
-  }, [address]);
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    if (!address) { setRole(null); setRoleLoading(false); return; }
+    setRoleLoading(true);
+    api.get("/users/me")
+      .then((u) => {
+        if (u?.walletAddress?.toLowerCase() !== address.toLowerCase()) {
+          signOut();
+          setRole(null);
+          setRoleLoading(false);
+          router.push("/auth");
+          return;
+        }
+        setRole(u?.role);
+        setRoleLoading(false);
+      })
+      .catch(() => {
+        setRole(null);
+        setRoleLoading(false);
+      });
+  }, [address, mounted, router]);
 
   return (
     <header className="sticky top-0 z-50 border-b border-[#1c2333] bg-[#080b12]/90 backdrop-blur-md">
@@ -68,24 +72,32 @@ export function Navbar() {
         {/* Nav links */}
         <div className="flex items-center gap-5">
           <NavLink href="/jobs">Browse Jobs</NavLink>
-          {role === "CLIENT" && <NavLink href="/jobs/new">Post Job</NavLink>}
-          {address && (
-            <NavLink href={role === "CLIENT" ? "/dashboard/client" : "/dashboard/freelancer"}>
-              Dashboard
-            </NavLink>
-          )}
-          {address && <NavLink href="/messages">Messages</NavLink>}
-          {address && <NavLink href="/settings">Settings</NavLink>}
-          {role === "ADMIN" && (
-            <Link href="/admin" className="text-sm font-medium text-rose-400 hover:text-rose-300 transition-colors">
-              Admin
-            </Link>
+          {mounted && (
+            <>
+              {role === "CLIENT" && <NavLink href="/jobs/new">Post Job</NavLink>}
+              {address && !roleLoading && (
+                <NavLink href={role === "CLIENT" ? "/dashboard/client" : "/dashboard/freelancer"}>
+                  Dashboard
+                </NavLink>
+              )}
+              {address && <NavLink href="/messages">Messages</NavLink>}
+              {address && <NavLink href="/settings">Settings</NavLink>}
+              {role === "ADMIN" && (
+                <Link href="/admin" className="text-sm font-medium text-rose-400 hover:text-rose-300 transition-colors">
+                  Admin
+                </Link>
+              )}
+            </>
           )}
         </div>
 
         {/* Wallet connect */}
         <div className="shrink-0">
-          <ConnectButton showBalance={false} chainStatus="icon" accountStatus="avatar" />
+          {mounted ? (
+            <ConnectButton showBalance={false} chainStatus="icon" accountStatus="avatar" />
+          ) : (
+            <div className="h-9 w-24 rounded-lg border border-[#1c2333] bg-[#141926]" />
+          )}
         </div>
       </nav>
     </header>

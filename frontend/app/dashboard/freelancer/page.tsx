@@ -84,7 +84,10 @@ export default function FreelancerDashboard() {
         </div>
       ) : (
         <div className="space-y-3">
-          {bids.map((bid) => (
+          {bids.map((bid) => {
+            const escrowAddress = bid.contract?.escrowAddress ?? bid.job?.escrowAddress;
+
+            return (
             <div key={bid.id} className="card card-hover flex items-center gap-4 p-4">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3 mb-1">
@@ -109,9 +112,9 @@ export default function FreelancerDashboard() {
                     💬 Message Client
                   </Link>
                 )}
-                {bid.contract?.escrowAddress && (
+                {escrowAddress && (
                   <Link
-                    href={`/contracts/${bid.contract.escrowAddress}`}
+                    href={`/contracts/${escrowAddress}`}
                     className="btn-outline text-sm px-3 py-1.5"
                   >
                     Contract
@@ -119,7 +122,8 @@ export default function FreelancerDashboard() {
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

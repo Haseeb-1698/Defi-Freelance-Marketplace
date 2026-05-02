@@ -10,7 +10,23 @@
       "Bash(Get-ChildItem -Path \"D:\\\\Uni\\\\8th Semester\\\\Blockchain\\\\Project v2\\\\frontend\" -Recurse -Force)",
       "Bash(Select-Object FullName)",
       "Bash(Head -200)",
-      "PowerShell(Get-ChildItem -Path \"D:\\\\Uni\\\\8th Semester\\\\Blockchain\\\\Project v2\\\\frontend\\\\components\" -Recurse | Where-Object { $_.Extension -in @\\('.tsx', '.ts', '.jsx', '.js'\\) } | Select-Object -ExpandProperty FullName)"
+      "PowerShell(Get-ChildItem -Path \"D:\\\\Uni\\\\8th Semester\\\\Blockchain\\\\Project v2\\\\frontend\\\\components\" -Recurse | Where-Object { $_.Extension -in @\\('.tsx', '.ts', '.jsx', '.js'\\) } | Select-Object -ExpandProperty FullName)",
+      "Bash(wc -l /c/Users/cb26h/Downloads/project/Defi-Freelance-Marketplace/backend/src/messaging/*.ts /c/Users/cb26h/Downloads/project/Defi-Freelance-Marketplace/backend/src/reviews/*.ts)",
+      "Bash(curl -s http://localhost:4000/chain/config)",
+      "Bash(python -m json.tool)",
+      "Bash(curl -s http://localhost:4000/jobs)",
+      "Bash(curl -s http://localhost:8545 -X POST -H \"Content-Type: application/json\" -d '{\"jsonrpc\":\"2.0\",\"method\":\"eth_blockNumber\",\"params\":[],\"id\":1}')",
+      "Bash(curl -s http://localhost:3000 -o /dev/null -w \"%{http_code}\")",
+      "Bash(curl -v http://localhost:4000/jobs)",
+      "Bash(curl -s --max-time 5 http://localhost:4000/chain/config)",
+      "Bash(curl -s --max-time 5 http://localhost:4000/auth/nonce?address=0x1234)",
+      "Bash(curl -s http://localhost:4000/auth/nonce?address=0x1234)",
+      "Bash(netstat -ano)",
+      "Bash(curl.exe -s http://localhost:4000/chain/config)",
+      "Bash(powershell -command \"Invoke-RestMethod -Uri 'http://localhost:4000/chain/config' | ConvertTo-Json\")",
+      "Bash(powershell.exe -command \"Invoke-RestMethod -Uri 'http://localhost:4000/chain/config' | ConvertTo-Json\")",
+      "Bash(node -e \"fetch\\('http://localhost:4000/chain/config'\\).then\\(r=>r.json\\(\\)\\).then\\(d=>console.log\\(JSON.stringify\\(d,null,2\\)\\)\\).catch\\(e=>console.error\\(e.message\\)\\)\")",
+      "Bash(node -e ':*)"
     ]
   }
 }

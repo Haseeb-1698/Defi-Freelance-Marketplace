@@ -154,6 +154,14 @@ export const MARKETPLACE_REGISTRY_ABI = [
     outputs: [{ name: "jobId", type: "uint256" }],
   },
   {
+    name: "JobCreated",
+    type: "event",
+    inputs: [
+      { name: "jobId", type: "uint256", indexed: true },
+      { name: "client", type: "address", indexed: true },
+    ],
+  },
+  {
     name: "getJob",
     type: "function",
     stateMutability: "view",

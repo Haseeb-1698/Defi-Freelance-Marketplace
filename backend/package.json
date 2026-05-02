@@ -5,6 +5,7 @@
   "scripts": {
     "build": "nest build",
     "start": "node dist/src/main",
+    "prestart:dev": "pnpm prisma:generate && pnpm --filter @freelance/contracts compile",
     "start:dev": "nest start --watch",
     "test": "jest",
     "test:e2e": "jest --config ./test/jest-e2e.json",

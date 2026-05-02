@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 function statusBadge(status: string) {
   const map: Record<string, string> = {
     OPEN: "badge badge-amber",
+    HIRED: "badge badge-cyan",
     IN_PROGRESS: "badge badge-cyan",
     COMPLETED: "badge badge-emerald",
     CANCELLED: "badge badge-rose",
@@ -18,14 +19,24 @@ export default function ClientDashboard() {
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-useEffect(() => {
-    api.get("/jobs?status=OPEN").then((openJobs) => {
-      setJobs(openJobs);
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all([
+      api.get("/jobs?status=OPEN").catch(() => []),
+      api.get("/jobs?status=HIRED").catch(() => []),
+    ]).then(([openJobs, hiredJobs]) => {
+      if (cancelled) return;
+      const uniqueJobs = [...openJobs, ...hiredJobs].filter(
+        (job, index, all) => all.findIndex((item) => item.id === job.id) === index,
+      );
+      setJobs(uniqueJobs);
       setLoading(false);
     });
-    api.get("/jobs?status=HIRED").then((hiredJobs) => {
-      setJobs((prev) => [...prev, ...hiredJobs]);
-    }).catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const totalBudget = jobs.reduce((s, j) => s + Number(j.budget), 0);
