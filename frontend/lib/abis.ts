@@ -1,5 +1,12 @@
 export const MILESTONE_ESCROW_ABI = [
   {
+    name: "arbitrator",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+  {
     name: "fund",
     type: "function",
     stateMutability: "nonpayable",

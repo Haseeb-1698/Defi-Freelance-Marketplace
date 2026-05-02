@@ -76,9 +76,10 @@ export function Navbar() {
             <>
               {role === "CLIENT" && <NavLink href="/jobs/new">Post Job</NavLink>}
               {address && !roleLoading && (
-                <NavLink href={role === "CLIENT" ? "/dashboard/client" : "/dashboard/freelancer"}>
-                  Dashboard
-                </NavLink>
+                <>
+                  <NavLink href="/dashboard/client">Client</NavLink>
+                  <NavLink href="/dashboard/freelancer">Freelancer</NavLink>
+                </>
               )}
               {address && <NavLink href="/messages">Messages</NavLink>}
               {address && <NavLink href="/settings">Settings</NavLink>}

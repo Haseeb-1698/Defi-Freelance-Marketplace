@@ -37,7 +37,9 @@ export default function JobDetailPage() {
 
   const [job, setJob] = useState<any>(null);
   const [me, setMe] = useState<any>(null);
-  const [bid, setBid] = useState({ amount: "", proposalText: "", milestones: "" });
+  const [bid, setBid] = useState({ amount: "", proposalText: "" });
+  const [milestones, setMilestones] = useState([{ description: "", amount: "", durationDays: "7" }]);
+  const [proposalSent, setProposalSent] = useState(false);
   const [loading, setLoading] = useState(true);
   const [bidLoading, setBidLoading] = useState(false);
   const [acceptLoading, setAcceptLoading] = useState<string | null>(null);
@@ -64,6 +66,12 @@ export default function JobDetailPage() {
       }
       setJob(j);
       setMe(u);
+      // Check if this freelancer already submitted a proposal
+      if (u && j?.bids?.some((b: any) =>
+        b.freelancer?.walletAddress?.toLowerCase() === u.walletAddress?.toLowerCase()
+      )) {
+        setProposalSent(true);
+      }
     }).finally(() => setLoading(false));
   }, [id, address, router]);
 
@@ -72,20 +80,38 @@ export default function JobDetailPage() {
     setBidLoading(true);
     setError("");
     try {
+      const milestonesJson = milestones.map((m) => ({
+        description: m.description,
+        amount: parseFloat(m.amount),
+        durationDays: parseInt(m.durationDays),
+      }));
       await api.post("/bids", {
         jobId: id,
         amount: parseFloat(bid.amount),
         proposalText: bid.proposalText,
-        milestonesJson: bid.milestones ? JSON.parse(bid.milestones) : [],
+        milestonesJson,
       });
-      // Refresh job to show submitted bid
       const updated = await api.get(`/jobs/${id}`);
       setJob(updated);
+      setProposalSent(true);
     } catch (e: any) {
       setError(e.message ?? "Failed to submit bid");
     } finally {
       setBidLoading(false);
     }
+  }
+
+  function addMilestone() {
+    setMilestones([...milestones, { description: "", amount: "", durationDays: "7" }]);
+  }
+
+  function removeMilestone(idx: number) {
+    if (milestones.length === 1) return;
+    setMilestones(milestones.filter((_, i) => i !== idx));
+  }
+
+  function updateMilestone(idx: number, field: string, value: string) {
+    setMilestones(milestones.map((m, i) => i === idx ? { ...m, [field]: value } : m));
   }
 
   async function acceptBid(bidId: string) {
@@ -94,6 +120,11 @@ export default function JobDetailPage() {
     try {
       const res = await api.post(`/bids/${bidId}/accept`, {});
       const acceptedBid = res?.bid;
+
+      // Refresh job so the bid shows ACCEPTED and "Deploy Contract" button appears
+      const updated = await api.get(`/jobs/${id}`).catch(() => null);
+      if (updated) setJob(updated);
+
       if (acceptedBid?.contract?.escrowAddress) {
         router.push(`/contracts/${acceptedBid.contract.escrowAddress}`);
       } else {
@@ -135,9 +166,9 @@ export default function JobDetailPage() {
         return;
       }
 
-      const FACTORY  = chainConfig.factoryAddress as `0x${string}`;
-      const USDC     = chainConfig.mockUSDC as `0x${string}`;
-      const REGISTRY = chainConfig.marketplaceRegistry as `0x${string}`;
+      const FACTORY    = chainConfig.factoryAddress as `0x${string}`;
+      const USDC       = chainConfig.mockUSDC as `0x${string}`;
+      const REGISTRY   = chainConfig.marketplaceRegistry as `0x${string}`;
       const ARBITRATOR = (chainConfig.arbitrator || "0x0000000000000000000000000000000000000000") as `0x${string}`;
 
       if (!FACTORY || FACTORY === "0x0000000000000000000000000000000000000000") {
@@ -146,10 +177,15 @@ export default function JobDetailPage() {
         return;
       }
 
-      const bidId = pendingBidId
-        ?? job.bids.find((b: any) => b.status === "ACCEPTED" && !b.contract?.escrowAddress)?.id;
-      const selectedBid = job.bids.find((b: any) => b.id === bidId);
-      const milestones: any[] = selectedBid?.milestonesJson ?? [];
+      // Re-fetch job to get the freshest bid data (avoids stale state issues)
+      const freshJob = await api.get(`/jobs/${id}`).catch(() => null);
+      const latestJob = freshJob ?? job;
+      if (freshJob) setJob(freshJob);
+
+      // Find the bid — prefer pendingBidId (set by Hire), fall back to first ACCEPTED bid
+      const selectedBid: any =
+        latestJob.bids?.find((b: any) => b.id === pendingBidId) ??
+        latestJob.bids?.find((b: any) => b.status === "ACCEPTED" && !b.contract?.escrowAddress);
 
       if (!selectedBid) {
         setError("Could not find the accepted bid for this job. Refresh the page and try again.");
@@ -157,6 +193,7 @@ export default function JobDetailPage() {
         return;
       }
 
+      const milestones: any[] = selectedBid.milestonesJson ?? [];
       if (milestones.length === 0) {
         setError("This bid has no milestones defined. Ask the freelancer to include milestones in their proposal.");
         setDeploying(false);
@@ -241,13 +278,14 @@ export default function JobDetailPage() {
       }
 
       // ── Step 3: Save contract to backend ─────────────────────────────────
+      // Use pendingBidId and the URL job id directly — never trust derived values
       setDeployStep("Step 3/3: Saving contract to database…");
       await api.post("/contracts", {
-        bidId,
-        jobId: selectedBid.jobId,
+        bidId: pendingBidId,
+        jobId: id,
         onChainJobId: onChainJobId.toString(),
         escrowAddress,
-        totalAmount: selectedBid.amount,
+        totalAmount: String(selectedBid.amount),
         milestones: milestones.map((m: any, i: number) => ({
           index: i,
           amount: String(m.amount ?? 0),
@@ -376,8 +414,49 @@ export default function JobDetailPage() {
         </div>
       )}
 
-      {/* Submit bid — visible to freelancers on open jobs */}
-      {isFreelancer && job.status === "OPEN" && (
+      {/* Proposal already submitted — visible to the freelancer who bid */}
+      {isFreelancer && proposalSent && (() => {
+        const myBid = job.bids?.find((b: any) =>
+          b.freelancer?.walletAddress?.toLowerCase() === me?.walletAddress?.toLowerCase()
+        );
+        return (
+          <div className="card p-6 border border-emerald-500/30 bg-emerald-500/5">
+            <div className="flex items-center gap-3 mb-4">
+              <span className="text-2xl">✅</span>
+              <div>
+                <h2 className="font-display font-bold text-emerald-400 text-lg">Proposal Submitted</h2>
+                <p className="text-[#94a3b8] text-sm">Your proposal is under review by the client.</p>
+              </div>
+              {myBid && <span className={`ml-auto ${bidStatusBadge(myBid.status)}`}>{myBid.status}</span>}
+            </div>
+            {myBid && (
+              <div className="space-y-3 pt-4 border-t border-[#1c2333]">
+                <div className="flex justify-between text-sm">
+                  <span className="text-[#475569]">Your bid</span>
+                  <span className="font-display font-bold text-amber-400">${Number(myBid.amount).toFixed(2)}</span>
+                </div>
+                {myBid.proposalText && (
+                  <p className="text-[#94a3b8] text-sm leading-relaxed">{myBid.proposalText}</p>
+                )}
+                {myBid.milestonesJson?.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs text-[#475569] font-medium uppercase tracking-wide">Milestones</p>
+                    {myBid.milestonesJson.map((m: any, i: number) => (
+                      <div key={i} className="flex justify-between text-xs bg-[#0e1219] rounded-lg px-3 py-2">
+                        <span className="text-[#94a3b8]">{m.description}</span>
+                        <span className="text-amber-400 font-mono">${m.amount} · {m.durationDays}d</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Submit bid — visible to freelancers on open jobs who haven't bid yet */}
+      {isFreelancer && job.status === "OPEN" && !proposalSent && (
         <div className="card p-6">
           <h2 className="section-title mb-5">Submit a Proposal</h2>
           <form onSubmit={submitBid} className="space-y-4">
@@ -401,7 +480,7 @@ export default function JobDetailPage() {
             <div>
               <label className="label">Your Proposal</label>
               <textarea
-                rows={5}
+                rows={4}
                 placeholder="Describe your approach, relevant experience, and why you're the right fit…"
                 value={bid.proposalText}
                 onChange={(e) => setBid({ ...bid, proposalText: e.target.value })}
@@ -411,18 +490,69 @@ export default function JobDetailPage() {
             </div>
 
             <div>
-              <label className="label">
-                Milestones{" "}
-                <span className="text-[#475569] font-normal text-xs ml-1">(JSON array, required)</span>
-              </label>
-              <textarea
-                rows={4}
-                placeholder={`[{"description":"Design mockups","amount":500,"durationDays":7},{"description":"Development","amount":1000,"durationDays":14}]`}
-                value={bid.milestones}
-                onChange={(e) => setBid({ ...bid, milestones: e.target.value })}
-                required
-                className="input resize-none font-mono text-xs"
-              />
+              <div className="flex items-center justify-between mb-3">
+                <label className="label mb-0">Milestones</label>
+                <button
+                  type="button"
+                  onClick={addMilestone}
+                  className="text-xs text-amber-400 hover:text-amber-300 transition-colors font-medium"
+                >
+                  + Add Milestone
+                </button>
+              </div>
+              <div className="space-y-3">
+                {milestones.map((m, idx) => (
+                  <div key={idx} className="bg-[#0e1219] border border-[#1c2333] rounded-lg p-3 space-y-2">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs text-[#475569] font-medium">Milestone {idx + 1}</span>
+                      {milestones.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeMilestone(idx)}
+                          className="text-xs text-rose-400 hover:text-rose-300 transition-colors"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Description (e.g. Design mockups)"
+                      value={m.description}
+                      onChange={(e) => updateMilestone(idx, "description", e.target.value)}
+                      required
+                      className="input text-sm py-2"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94a3b8] text-sm">$</span>
+                        <input
+                          type="number"
+                          placeholder="Amount"
+                          min="0"
+                          step="0.01"
+                          value={m.amount}
+                          onChange={(e) => updateMilestone(idx, "amount", e.target.value)}
+                          required
+                          className="input text-sm py-2 pl-7"
+                        />
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          placeholder="Duration (days)"
+                          min="1"
+                          value={m.durationDays}
+                          onChange={(e) => updateMilestone(idx, "durationDays", e.target.value)}
+                          required
+                          className="input text-sm py-2 pr-10"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[#475569] text-xs">days</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {error && (

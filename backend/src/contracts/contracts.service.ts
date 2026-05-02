@@ -14,20 +14,25 @@ export class ContractsService {
     totalAmount?: string;
     milestones?: Array<{ index: number; amount: string; dueDate: Date; description: string }>;
   }) {
-    const bid = data.bidId
+    // Try to find bid by explicit bidId first, then fall back to finding the accepted bid by jobId
+    let bid = data.bidId
       ? await this.prisma.bid.findUnique({
           where: { id: data.bidId },
           include: { job: true },
         })
-      : data.jobId
-        ? await this.prisma.bid.findFirst({
-            where: { jobId: data.jobId, status: "ACCEPTED" },
-            include: { job: true },
-          })
-        : null;
+      : null;
+
+    if (!bid && data.jobId) {
+      bid = await this.prisma.bid.findFirst({
+        where: { jobId: data.jobId, status: "ACCEPTED" },
+        include: { job: true },
+      });
+    }
 
     if (!bid) {
-      throw new BadRequestException("Accepted bid is required to save a contract");
+      throw new BadRequestException(
+        `Accepted bid is required to save a contract (bidId=${data.bidId ?? "none"}, jobId=${data.jobId ?? "none"})`,
+      );
     }
 
     const milestones = data.milestones?.length

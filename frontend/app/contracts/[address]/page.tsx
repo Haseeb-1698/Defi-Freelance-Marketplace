@@ -49,6 +49,7 @@ export default function ContractPage() {
   const router = useRouter();
   const [contract, setContract] = useState<any>(null);
   const [usdcAddress, setUsdcAddress] = useState<string>("");
+  const [arbitratorAddress, setArbitratorAddress] = useState<string>(""); // read from contract, not env
   const [me, setMe] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [txLoading, setTxLoading] = useState<string | null>(null);
@@ -96,6 +97,15 @@ export default function ContractPage() {
       }
       setContract(c);
       setMe(u);
+      // Read the arbitrator address directly from the on-chain contract
+      if (c && publicClient) {
+        publicClient.readContract({
+          address: escrowAddress as `0x${string}`,
+          abi: MILESTONE_ESCROW_ABI,
+          functionName: "arbitrator",
+        }).then((addr) => setArbitratorAddress((addr as string).toLowerCase()))
+          .catch(() => {});
+      }
       // Background sync to catch any events the watcher may have missed
       if (c && ["CREATED", "FUNDED", "IN_PROGRESS"].includes(c.status)) {
         api.post(`/chain/sync/${escrowAddress}`, {})
@@ -221,6 +231,29 @@ export default function ContractPage() {
     }
   }
 
+  async function resolveDispute(index: number, awardToFreelancer: boolean) {
+    if (!publicClient) {
+      setTxError("Network client not ready. Refresh and try again.");
+      return;
+    }
+    setTxLoading(`resolve-${index}`);
+    setTxError("");
+    try {
+      const resolveHash = await writeContractAsync({
+        address: escrowAddress as `0x${string}`,
+        abi: MILESTONE_ESCROW_ABI,
+        functionName: "resolveDispute",
+        args: [BigInt(index), awardToFreelancer],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: resolveHash });
+      await refreshContract();
+    } catch (e: any) {
+      setTxError(e.shortMessage ?? e.message ?? "Transaction failed");
+    } finally {
+      setTxLoading(null);
+    }
+  }
+
   async function consentCancel() {
     setTxLoading("cancel");
     setTxError("");
@@ -262,6 +295,7 @@ export default function ContractPage() {
   const freelancerWallet = contract.bid?.freelancer?.walletAddress?.toLowerCase();
   const isClient = wallet?.toLowerCase() === clientWallet;
   const isFreelancer = wallet?.toLowerCase() === freelancerWallet;
+  const isArbitrator = !!arbitratorAddress && wallet?.toLowerCase() === arbitratorAddress;
 
   const totalAmount = contract.milestones.reduce(
     (s: number, m: any) => s + Number(m.amount),
@@ -300,6 +334,14 @@ export default function ContractPage() {
               Freelancer:{" "}
               <span className="text-[#94a3b8] font-mono">
                 {contract.bid.freelancer.displayName ?? freelancerWallet.slice(0, 12) + "…"}
+              </span>
+            </span>
+          )}
+          {arbitratorAddress && (
+            <span>
+              Arbitrator:{" "}
+              <span className={`font-mono ${isArbitrator ? "text-amber-400" : "text-[#94a3b8]"}`}>
+                {arbitratorAddress.slice(0, 10)}…{isArbitrator ? " (you)" : ""}
               </span>
             </span>
           )}
@@ -452,10 +494,41 @@ export default function ContractPage() {
                 </div>
               )}
 
-              {/* Dispute resolved */}
+              {/* Disputed state */}
               {statusStr === "DISPUTED" && (
-                <div className="mt-3 px-3 py-2 bg-rose-500/10 border border-rose-500/20 rounded text-xs text-rose-400">
-                  Dispute open — awaiting arbitrator resolution
+                <div className="mt-3 space-y-3">
+                  <div className="px-3 py-2 bg-rose-500/10 border border-rose-500/20 rounded text-xs text-rose-400">
+                    Dispute open — awaiting arbitrator resolution
+                  </div>
+                  {isArbitrator && (
+                    <div className="p-4 bg-[#141926] border border-amber-500/30 rounded-lg">
+                      <p className="text-sm font-medium text-amber-400 mb-1">Arbitrator Panel</p>
+                      <p className="text-xs text-[#94a3b8] mb-3">
+                        Review the submitted deliverable and decide who receives the ${Number(m.amount).toFixed(2)}.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => resolveDispute(m.index, true)}
+                          disabled={!!txLoading}
+                          className="btn-success flex-1 disabled:opacity-50 text-sm"
+                        >
+                          {txLoading === `resolve-${m.index}` ? "Resolving…" : "Award to Freelancer"}
+                        </button>
+                        <button
+                          onClick={() => resolveDispute(m.index, false)}
+                          disabled={!!txLoading}
+                          className="btn-danger flex-1 disabled:opacity-50 text-sm"
+                        >
+                          {txLoading === `resolve-${m.index}` ? "Resolving…" : "Refund to Client"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {!isArbitrator && (isClient || isFreelancer) && (
+                    <p className="text-xs text-[#475569]">
+                      The arbitrator wallet must connect to resolve this dispute.
+                    </p>
+                  )}
                 </div>
               )}
               {statusStr === "RESOLVED" && (
