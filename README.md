@@ -1,6 +1,18 @@
 # Decentralized Freelance Marketplace
 
-A full-stack freelance marketplace where all escrow payments are secured by smart contracts on Sepolia (Ethereum testnet).
+<p>
+  <img src="https://img.shields.io/badge/Solidity-363636?style=flat&logo=solidity&logoColor=white" />
+  <img src="https://img.shields.io/badge/Hardhat-FFF100?style=flat&logo=hardhat&logoColor=black" />
+  <img src="https://img.shields.io/badge/Next.js%2014-000000?style=flat&logo=nextdotjs&logoColor=white" />
+  <img src="https://img.shields.io/badge/NestJS-E0234E?style=flat&logo=nestjs&logoColor=white" />
+  <img src="https://img.shields.io/badge/Prisma-2D3748?style=flat&logo=prisma&logoColor=white" />
+  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat&logo=postgresql&logoColor=white" />
+  <img src="https://img.shields.io/badge/wagmi%20%2B%20RainbowKit-1C1B1F?style=flat&logo=ethereum&logoColor=white" />
+  <img src="https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white" />
+  <img src="https://img.shields.io/badge/License-MIT-3da639?style=flat" />
+</p>
+
+A full-stack freelance marketplace where all escrow payments are secured by smart contracts on Sepolia (Ethereum testnet). Clients post milestone-based jobs, freelancers bid, and funds are held in on-chain escrow that releases per approved milestone — with dispute resolution arbitrated on-chain.
 
 ## Architecture
 
@@ -87,3 +99,11 @@ cd contracts && pnpm test
 # Backend
 cd backend && pnpm test
 ```
+
+## Authors
+
+Built by **[Muhammad Haseeb](https://github.com/Haseeb-1698)** and **[Asad Khurshid](https://github.com/Asad-Khurshid1585)**.
+
+## License
+
+Released under the [MIT License](./LICENSE).
