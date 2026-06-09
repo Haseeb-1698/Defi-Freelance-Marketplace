@@ -10,6 +10,12 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U freelance -d freelance"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   hardhat:
     build:
@@ -27,8 +33,8 @@ services:
 
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: ./backend/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:
@@ -38,8 +44,14 @@ services:
     env_file:
       - ./backend/.env
     environment:
+      - DATABASE_URL=postgresql://freelance:freelance@postgres:5432/freelance
       - ETH_RPC_URL=http://hardhat:8545
-      - CHAIN_ID=31337
+      - CHAIN_ID=1337
+      - DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+      - MOCK_USDC_ADDRESS=
+      - FACTORY_ADDRESS=
+      - MARKETPLACE_REGISTRY_ADDRESS=
+      - ARBITRATOR_ADDRESS=
     ports:
       - "4000:4000"
 
@@ -50,11 +62,12 @@ services:
       args:
         NEXT_PUBLIC_API_URL: http://localhost:4000
         NEXT_PUBLIC_WS_URL: http://localhost:4000
-        NEXT_PUBLIC_CHAIN_ID: "31337"
+        NEXT_PUBLIC_CHAIN_ID: "1337"
+        NEXT_PUBLIC_RPC_URL: "http://localhost:8545"
         NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: demo
-        NEXT_PUBLIC_MARKETPLACE_REGISTRY_ADDRESS: "${MARKETPLACE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}"
-        NEXT_PUBLIC_FACTORY_ADDRESS: "${FACTORY_ADDRESS:-0x0000000000000000000000000000000000000000}"
-        NEXT_PUBLIC_MOCK_USDC_ADDRESS: "${MOCK_USDC_ADDRESS:-0x0000000000000000000000000000000000000000}"
+        NEXT_PUBLIC_MARKETPLACE_REGISTRY_ADDRESS: "0x0000000000000000000000000000000000000000"
+        NEXT_PUBLIC_FACTORY_ADDRESS: "0x0000000000000000000000000000000000000000"
+        NEXT_PUBLIC_MOCK_USDC_ADDRESS: "0x0000000000000000000000000000000000000000"
     restart: unless-stopped
     depends_on:
       - backend

@@ -18,6 +18,7 @@ const config: HardhatUserConfig = {
   networks: {
     hardhat: {
       chainId: 1337,
+      blockGasLimit: 30000000,
     },
     localhost: {
       url: localRpcUrl,
